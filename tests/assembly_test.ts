@@ -183,7 +183,7 @@ Deno.test("assembly respects protected input, output, key and IV boundaries", as
   }
   try {
     for (const atEnd of [false, true]) {
-      for (const length of [16, 32, 48, 64, 80, 256, 1024]) {
+      for (const length of [16, 32, 48, 64, 80, 96, 112, 128, 144, 256, 1024]) {
         using input = guarded(length, atEnd, true);
         using output = guarded(length, atEnd, false);
         using key = guarded(32, atEnd, true);

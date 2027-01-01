@@ -30,6 +30,75 @@
 	eor \dst\().16b, \dst\().16b, v29.16b
 	.endm
 
+// Three unrolled blocks rotate input/history registers without copies.
+// Check the remaining length after each block before loading another input.
+	.macro transform_block input, previous, older, lastkey, decrypt=0
+	ldr q\input, [x0], #16
+	eor v26.16b, v\input\().16b, v\older\().16b
+	eor v26.16b, v26.16b, v28.16b
+	subs w2, w2, #16
+	.if \decrypt
+	aesd v23.16b, v26.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v21.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v20.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v19.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v18.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v17.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v16.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v7.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v6.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v5.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v4.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v3.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v2.16b
+	aesimc v23.16b, v23.16b
+	aesd v23.16b, v1.16b
+	.else
+	aese v23.16b, v26.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v1.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v2.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v3.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v4.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v5.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v6.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v7.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v16.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v17.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v18.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v19.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v20.16b
+	aesmc v23.16b, v23.16b
+	aese v23.16b, v21.16b
+	.endif
+	eor v27.16b, v\previous\().16b, v\lastkey\().16b
+	eor v27.16b, v27.16b, v23.16b
+	str q27, [x1], #16
+	.endm
+
 	.globl SYM(mtkruto_ige_abi_version)
 #ifdef __ELF__
 	.type SYM(mtkruto_ige_abi_version), @function
@@ -163,42 +232,17 @@ Lschedule:
 // Load each input before its output store to support exact in-place operation.
 	.p2align 4
 Lencrypt_loop:
-	ldr q25, [x0], #16
-	eor v26.16b, v25.16b, v29.16b
-	eor v26.16b, v26.16b, v28.16b
-	mov v29.16b, v24.16b
-	subs w2, w2, #16
-	aese v23.16b, v26.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v1.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v2.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v3.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v4.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v5.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v6.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v7.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v16.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v17.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v18.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v19.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v20.16b
-	aesmc v23.16b, v23.16b
-	aese v23.16b, v21.16b
-	eor v27.16b, v24.16b, v22.16b
-	eor v27.16b, v27.16b, v23.16b
-	str q27, [x1], #16
-	mov v24.16b, v25.16b
+	transform_block 25, 24, 29, 22, 0
+	b.ne Lencrypt_second
+	mov w0, #0
+	ret
+Lencrypt_second:
+	transform_block 29, 25, 24, 22, 0
+	b.ne Lencrypt_third
+	mov w0, #0
+	ret
+Lencrypt_third:
+	transform_block 24, 29, 25, 22, 0
 	b.ne Lencrypt_loop
 	mov w0, #0
 	ret
@@ -224,42 +268,17 @@ Ldecrypt_setup:
 // round keys reversed. Only the thirteen middle keys need InvMixColumns.
 	.p2align 4
 Ldecrypt_loop:
-	ldr q25, [x0], #16
-	eor v26.16b, v25.16b, v29.16b
-	eor v26.16b, v26.16b, v28.16b
-	mov v29.16b, v24.16b
-	subs w2, w2, #16
-	aesd v23.16b, v26.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v21.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v20.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v19.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v18.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v17.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v16.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v7.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v6.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v5.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v4.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v3.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v2.16b
-	aesimc v23.16b, v23.16b
-	aesd v23.16b, v1.16b
-	eor v27.16b, v24.16b, v0.16b
-	eor v27.16b, v27.16b, v23.16b
-	str q27, [x1], #16
-	mov v24.16b, v25.16b
+	transform_block 25, 24, 29, 0, 1
+	b.ne Ldecrypt_second
+	mov w0, #0
+	ret
+Ldecrypt_second:
+	transform_block 29, 25, 24, 0, 1
+	b.ne Ldecrypt_third
+	mov w0, #0
+	ret
+Ldecrypt_third:
+	transform_block 24, 29, 25, 0, 1
 	b.ne Ldecrypt_loop
 	mov w0, #0
 	ret
