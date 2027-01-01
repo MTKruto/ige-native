@@ -9,10 +9,11 @@
   "tasks": {
     "build": "deno run --allow-env --allow-read --allow-run --allow-write scripts/build.ts",
     "build:napi": "npm --prefix napi run build:napi",
-    "test": "deno task build && deno test --allow-ffi --allow-read tests/",
+    "build:test": "deno run --allow-env --allow-read --allow-run --allow-write scripts/build.ts --test-assembly",
+    "test": "deno task build && deno task build:test && deno test --allow-ffi --allow-read tests/",
     "test:napi": "npm --prefix napi test",
     "bench": "deno task build && deno bench --allow-ffi --allow-read benchmarks/",
-    "check": "deno fmt --check && deno lint && deno check mod.ts napi/napi.js tests/provider_test.ts benchmarks/ige_bench.ts"
+    "check": "deno fmt --check && deno lint && deno check mod.ts napi/napi.js scripts/build.ts tests/*.ts benchmarks/*.ts"
   },
   "imports": {
     "@roj/tgcrypto": "jsr:@roj/tgcrypto@1.0.3",

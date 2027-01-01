@@ -3,7 +3,6 @@
     {
       "target_name": "mtkruto_ige",
       "sources": [
-        "mtkruto_ige.c",
         "mtkruto_ige_napi.c"
       ],
       "defines": [
@@ -32,22 +31,18 @@
               "OTHER_CFLAGS": [
                 "-march=armv8-a+crypto"
               ]
-            }
+            },
+            "sources": [
+              "mtkruto_ige_aarch64.S"
+            ]
           }
         ],
         [
           "target_arch == 'x64' and OS != 'win'",
           {
-            "cflags": [
-              "-maes",
-              "-msse2"
-            ],
-            "xcode_settings": {
-              "OTHER_CFLAGS": [
-                "-maes",
-                "-msse2"
-              ]
-            }
+            "sources": [
+              "mtkruto_ige_x86_64.S"
+            ]
           }
         ],
         [
@@ -75,7 +70,28 @@
                   "/Brepro"
                 ]
               }
-            }
+            },
+            "actions": [
+              {
+                "action_name": "assemble_ige",
+                "inputs": [
+                  "mtkruto_ige_x86_64.S",
+                  "platform.inc"
+                ],
+                "outputs": [
+                  "<(INTERMEDIATE_DIR)/mtkruto_ige_x86_64.obj"
+                ],
+                "action": [
+                  "clang",
+                  "--target=x86_64-pc-windows-msvc",
+                  "-c",
+                  "<(module_root_dir)/mtkruto_ige_x86_64.S",
+                  "-o",
+                  "<(INTERMEDIATE_DIR)/mtkruto_ige_x86_64.obj"
+                ],
+                "process_outputs_as_sources": 1
+              }
+            ]
           }
         ]
       ]

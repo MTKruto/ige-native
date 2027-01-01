@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  pull_request:
+  workflow_dispatch:
   push:
     paths-ignore:
       - artifacts/**
@@ -19,6 +21,7 @@ jobs:
 
   native:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: macos-15
@@ -53,6 +56,8 @@ jobs:
       - run: npm ci --prefix napi
       - run: deno task test
       - run: deno task test:napi
+      - name: Benchmark assembly on the native runner
+        run: deno task bench
       - name: Verify reproducible Windows artifacts
         if: matrix.target == 'windows-x86_64'
         shell: pwsh

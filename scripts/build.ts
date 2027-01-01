@@ -13,28 +13,24 @@ function target(): string {
 
 const root = dirname(dirname(fromFileUrl(import.meta.url)));
 const currentTarget = target();
-const outputDirectory = join(root, "artifacts", currentTarget);
+const testAssembly = Deno.args.includes("--test-assembly");
+const outputDirectory = testAssembly
+  ? join(root, "native", "test-build", currentTarget)
+  : join(root, "artifacts", currentTarget);
 const filename = Deno.build.os === "darwin"
   ? "libmtkruto_ige.dylib"
   : Deno.build.os === "windows"
   ? "mtkruto_ige.dll"
   : "libmtkruto_ige.so";
-const output = join(outputDirectory, filename);
-const source = join(root, "native", "mtkruto_ige.c");
+const output = join(outputDirectory, testAssembly ? `test_${filename}` : filename);
+const source = join(root, "native", `mtkruto_ige_${Deno.build.arch}.S`);
 await Deno.mkdir(outputDirectory, { recursive: true });
 
-const args = [
-  "-O3",
-  "-DNDEBUG",
-  "-std=c11",
-  "-fstack-protector-strong",
-];
-if (Deno.build.os !== "windows") {
-  args.push("-fPIC", "-fvisibility=hidden");
-}
-args.push("-Wall", "-Wextra", "-Werror");
+const args = ["-Wall", "-Wextra", "-Werror"];
 if (Deno.build.os === "darwin") {
   args.push(
+    "-arch",
+    Deno.build.arch === "aarch64" ? "arm64" : "x86_64",
     "-dynamiclib",
     "-mmacosx-version-min=11.0",
     "-Wl,-install_name,@rpath/libmtkruto_ige.dylib",
@@ -43,9 +39,11 @@ if (Deno.build.os === "darwin") {
 } else if (Deno.build.os === "linux") {
   args.push("-shared", "-Wl,--no-undefined", "-Wl,-z,relro,-z,now");
 } else {
-  args.push("-shared", "-Wl,/Brepro");
+  // The assembly DLL has no CRT dependency or initialization routine.
+  args.push("-shared", "-nostdlib", "-Wl,/noentry,/Brepro");
 }
-args.push(...(Deno.build.arch === "aarch64" ? ["-march=armv8-a+crypto"] : ["-maes", "-msse2"]));
+if (Deno.build.arch === "aarch64") args.push("-march=armv8-a+crypto");
+if (testAssembly) args.push(join(root, "tests", "abi_probe.S"));
 args.push(source, "-o", output);
 
 const command = new Deno.Command(Deno.env.get("CC") ?? "clang", {
