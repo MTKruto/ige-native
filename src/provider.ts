@@ -15,9 +15,22 @@ const SYMBOLS = {
     parameters: ["buffer", "buffer", "u32", "buffer", "buffer"],
     result: "i32",
   },
+  encryptAsync: {
+    name: "mtkruto_ige256_encrypt",
+    parameters: ["buffer", "buffer", "u32", "buffer", "buffer"],
+    result: "i32",
+    nonblocking: true,
+  },
+  decryptAsync: {
+    name: "mtkruto_ige256_decrypt",
+    parameters: ["buffer", "buffer", "u32", "buffer", "buffer"],
+    result: "i32",
+    nonblocking: true,
+  },
 } as const satisfies Deno.ForeignLibraryInterface;
 
 export type Ige256 = (data: Uint8Array, key: Uint8Array, iv: Uint8Array) => Uint8Array<ArrayBuffer>;
+export type Ige256Async = (data: Uint8Array, key: Uint8Array, iv: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>;
 export type NativeIgeTarget =
   | "darwin-aarch64"
   | "darwin-x86_64"
@@ -27,6 +40,8 @@ export type NativeIgeTarget =
 
 export interface OpenNativeIgeOptions {
   libraryPath?: string | URL;
+  /** Maximum simultaneous background encryptions and decryptions combined. Defaults to 2. Additional calls wait in FIFO order. */
+  maxConcurrency?: number;
 }
 
 export interface NativeIgeProvider {
@@ -35,8 +50,12 @@ export interface NativeIgeProvider {
   readonly closed: boolean;
   readonly ige256Encrypt: Ige256;
   readonly ige256Decrypt: Ige256;
+  readonly ige256EncryptAsync: Ige256Async;
+  readonly ige256DecryptAsync: Ige256Async;
   close(): void;
+  closeAsync(): Promise<void>;
   [Symbol.dispose](): void;
+  [Symbol.asyncDispose](): Promise<void>;
 }
 
 function currentTarget(): NativeIgeTarget {
@@ -86,6 +105,10 @@ function validate(data: Uint8Array, key: Uint8Array, iv: Uint8Array): void {
 }
 
 export function openNativeIge(options: OpenNativeIgeOptions = {}): NativeIgeProvider {
+  const maxConcurrency = options.maxConcurrency ?? 2;
+  if (!Number.isSafeInteger(maxConcurrency) || maxConcurrency < 1) {
+    throw new RangeError("maxConcurrency must be a positive safe integer.");
+  }
   const target = currentTarget();
   const libraryPath = options.libraryPath ?? defaultLibraryUrl(target);
   const library = Deno.dlopen(libraryPath, SYMBOLS);
@@ -100,6 +123,14 @@ export function openNativeIge(options: OpenNativeIgeOptions = {}): NativeIgeProv
   }
 
   let closed = false;
+  let running = 0;
+  let pending = 0;
+  const waiting = new Array<() => void>();
+  const drained = Promise.withResolvers<void>();
+  const unload = () => {
+    library.close();
+    drained.resolve();
+  };
   const transform = (encrypt: boolean, data: Uint8Array, key: Uint8Array, iv: Uint8Array) => {
     if (closed) {
       throw new Error("The native AES-IGE provider is closed.");
@@ -116,6 +147,39 @@ export function openNativeIge(options: OpenNativeIgeOptions = {}): NativeIgeProv
     return output;
   };
 
+  const transformAsync = async (encrypt: boolean, data: Uint8Array, key: Uint8Array, iv: Uint8Array) => {
+    if (closed) {
+      throw new Error("The native AES-IGE provider is closed.");
+    }
+    validate(data, key, iv);
+    ++pending;
+    if (running >= maxConcurrency) {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    } else {
+      ++running;
+    }
+    try {
+      const output = new Uint8Array(data.byteLength);
+      const status = await (encrypt
+        ? library.symbols.encryptAsync(data, output, data.byteLength, key, iv)
+        : library.symbols.decryptAsync(data, output, data.byteLength, key, iv));
+      if (status !== 0) {
+        throw new Error(`Native AES-IGE failed with status ${status}.`);
+      }
+      return output;
+    } finally {
+      const next = waiting.shift();
+      if (next) {
+        next(); 
+      } else {
+        --running;
+      }
+      if (--pending === 0 && closed) {
+        unload();
+      }
+    }
+  };
+
   const provider: NativeIgeProvider = {
     target,
     libraryPath,
@@ -124,14 +188,25 @@ export function openNativeIge(options: OpenNativeIgeOptions = {}): NativeIgeProv
     },
     ige256Encrypt: (data, key, iv) => transform(true, data, key, iv),
     ige256Decrypt: (data, key, iv) => transform(false, data, key, iv),
+    ige256EncryptAsync: (data, key, iv) => transformAsync(true, data, key, iv),
+    ige256DecryptAsync: (data, key, iv) => transformAsync(false, data, key, iv),
     close() {
       if (!closed) {
         closed = true;
-        library.close();
+        if (pending === 0) {
+          unload();
+        }
       }
+    },
+    async closeAsync() {
+      this.close();
+      await drained.promise;
     },
     [Symbol.dispose]() {
       this.close();
+    },
+    async [Symbol.asyncDispose]() {
+      await this.closeAsync();
     },
   };
   return provider;

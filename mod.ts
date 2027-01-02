@@ -1,5 +1,6 @@
 export {
   type Ige256,
+  type Ige256Async,
   type NativeIgeProvider,
   type NativeIgeTarget,
   openNativeIge,
